@@ -40,13 +40,13 @@
     const teams = TEAMS.map((info, i) => ({ i, info, dir: i ? -1 : 1, score: 0, players: [], chaser: null, second: null }));
     const all = [];
     const person = (o) => Object.assign({ u: 0, l: MID, vu: 0, vl: 0, tu: 0, tl: MID, ts: 0, head: 0, ph: rand() * 6.283, amp: 0,
-      pace: 0.92 + rand() * 0.16, cd: 0, kickT: 0, kpow: 1, foot: rand() < 0.8 ? 0 : 1, hold: 0, anim: 'run', animT: 0, look: null }, o);
+      pace: 0.92 + rand() * 0.16, cd: 0, think: rand() * 0.6, spot: null, back: false, kickT: 0, kpow: 1, foot: rand() < 0.8 ? 0 : 1, hold: 0, anim: 'run', animT: 0, look: null }, o);
     teams.forEach((T) => SHAPE.forEach((s, k) => { const p = person({ team: T, k, role: s.role }); T.players.push(p); all.push(p); }));
     teams[0].home = true; // Parkroyal know their own pitch: they shoot a little straighter and their keeper fumbles less
     const ref = person({ team: null, k: -1, role: 'ref', pace: 1, l: 13 });
     const everyone = all.concat(ref);
     const ball = { u: 0, l: MID, h: 0, vu: 0, vl: 0, vh: 0, holder: null, inNet: 0 };
-    const M = { phase: 'kickoff', pt: 0, clock: 0, half: 1, kick: 0, first: 0, last: null, lastP: null, passTo: null, n: 1,
+    const M = { phase: 'kickoff', pt: 0, clock: 0, half: 1, kick: 0, first: 0, last: null, lastP: null, passTo: null, ctrl: null, n: 1,
       started: false, placed: true, task: null, scorer: null, goalTeam: null, cel: null, winner: null, onEvent: null,
       teams, all, ref, ball };
 
@@ -70,6 +70,7 @@
       }));
       ref.u = ref.tu = -2; ref.l = ref.tl = 13; ref.head = Math.PI / 2;
       Object.assign(ball, { u: 0, l: MID, h: 0, vu: 0, vl: 0, vh: 0, holder: null, inNet: 0 });
+      M.ctrl = null; everyone.forEach((p) => { p.spot = null; });
     }
     lineUp();
 
@@ -79,7 +80,7 @@
       ball.vu = Math.cos(ang) * speed; ball.vl = Math.sin(ang) * speed; ball.vh = vh;
       if (vh > 0) ball.h = Math.max(ball.h, 0.02);
       p.cd = cd; p.kickT = KICK * 0.55; p.kpow = pow == null ? 1 : pow;
-      M.last = p.team; M.lastP = p; M.passTo = null;
+      M.last = p.team; M.lastP = p; M.passTo = null; M.ctrl = null;
       if (speed > 8.5) emit('kick', { power: clamp((speed - 6) / 10, 0, 1), u: ball.u, l: ball.l });
     }
     function shoot(p, dg) {
@@ -105,7 +106,8 @@
       return best;
     }
     function pass(p, q, soft) {
-      const lu = clamp(q.u + q.vu * 0.5, -GL + 0.5, GL - 0.5), ll = clamp(q.l + q.vl * 0.5, TL0 + 0.6, TL1 - 0.6);
+      const lead = clamp(dist(p, q) / 11, 0.2, 1); // into their path: further ahead the longer the ball takes
+      const lu = clamp(q.u + q.vu * lead, -GL + 0.5, GL - 0.5), ll = clamp(q.l + q.vl * lead, TL0 + 0.6, TL1 - 0.6);
       const d = Math.hypot(lu - ball.u, ll - ball.l);
       const speed = soft ? clamp(2.5 + d * 0.7, 4, 9) : clamp(3 + d * 0.85, 5.5, 13);
       kick(p, Math.atan2(ll - ball.l, lu - ball.u) + (rand() - 0.5) * 0.12, speed, !soft && d > 14 && rand() < 0.5 ? 3 + rand() * 2 : soft ? 1.6 : 0, 0.7, 0.75);
@@ -128,20 +130,32 @@
         if (Math.abs(rel) < 1.2) ang -= Math.sign(rel || 1) * (1.2 - Math.abs(rel)) * 0.9;
       }
       if ((ball.l < TL0 + 1.5 && Math.sin(ang) < 0) || (ball.l > TL1 - 1.5 && Math.sin(ang) > 0)) ang = Math.atan2(-Math.sin(ang) * 0.3, Math.cos(ang)); // keep it on the pitch
-      kick(p, ang, Math.max(3.4, Math.hypot(p.vu, p.vl) + 1.7), 0, 0.3, 0.4);
+      kick(p, ang, Math.max(2.8, Math.hypot(p.vu, p.vl) + 1.1), 0, 0.28, 0.3); // little touches, close to their feet
+      M.ctrl = p;
+    }
+    // the first touch: take the pace off the ball and set it just ahead, away from whoever is closest
+    function control(p) {
+      const o = nearestOpp(p);
+      let au = GL * p.team.dir - p.u, al = MID - p.l, d = Math.hypot(au, al) || 1; // towards the goal they attack
+      au /= d; al /= d;
+      const press = o ? dist(o, p) : 9;
+      if (press < 3.5) { const e = press || 1; au += (p.u - o.u) / e; al += (p.l - o.l) / e; d = Math.hypot(au, al) || 1; au /= d; al /= d; }
+      Object.assign(ball, { vu: p.vu * 0.8 + au * 1.3, vl: p.vl * 0.8 + al * 1.3, vh: 0, h: ball.h * 0.3 });
+      p.cd = press < 2 ? 0.16 : 0.25 + rand() * 0.2; // a moment to look up, less of one under pressure
+      M.last = p.team; M.lastP = p; M.passTo = null; M.ctrl = p;
     }
     function act(p) {
       const T = p.team, gu = GL * T.dir, x = ball.u * T.dir;
       const dg = Math.hypot(gu - ball.u, MID - ball.l), o = nearestOpp(p), press = o ? dist(o, p) : 9;
       if (dg < 15 && x < GL - 0.5 && rand() < (dg < 9 ? 0.85 : dg < 12 ? 0.5 : 0.25)) return shoot(p, dg);
-      if (rand() < (press < 2.2 ? 0.65 : 0.22)) { const q = passTo(p); if (q) return pass(p, q); }
+      if (rand() < (press < 2.2 ? 0.7 : 0.3)) { const q = passTo(p); if (q) return pass(p, q); }
       if (x < -14 && press < 2.5 && rand() < 0.6) return clear(p);
       dribble(p);
     }
     function hold(p) {
       Object.assign(ball, { holder: p, vu: 0, vl: 0, vh: 0 });
       p.hold = 1.2 + rand() * 1.2; p.cd = 0.5;
-      M.last = p.team; M.lastP = p; M.passTo = null;
+      M.last = p.team; M.lastP = p; M.passTo = null; M.ctrl = null;
     }
     // the ball reaches someone
     function touch(p) {
@@ -152,14 +166,25 @@
         if (!shot || rand() < 0.55) { hold(p); if (shot) emit('save', { team: T }); return; }
         // pushed away
         Object.assign(ball, { vu: -ball.vu * 0.35 + T.dir * 2, vl: (rand() - 0.5) * 9, vh: 2.5 + rand() * 2 });
-        p.cd = 1.2; M.last = T; M.lastP = p; M.passTo = null;
+        p.cd = 1.2; M.last = T; M.lastP = p; M.passTo = null; M.ctrl = null;
         emit('save', { team: T });
         return;
       }
       if (sp > 9 && rand() < 0.3) { // a hard ball doesn't always stick
         Object.assign(ball, { vu: -ball.vu * 0.25 + (rand() - 0.5) * 3, vl: ball.vl * 0.3 + (rand() - 0.5) * 4, vh: 1 + rand() * 1.5 });
-        p.cd = 0.5; M.last = T; M.lastP = p; M.passTo = null;
+        p.cd = 0.5; M.last = T; M.lastP = p; M.passTo = null; M.ctrl = null;
         return;
+      }
+      const c = M.ctrl;
+      if (c && c.team !== T && dist(c, ball) < 1.3) { // a tackle
+        if (rand() < 0.5) { p.cd = 0.8; return; } // beaten: the other player keeps it
+        Object.assign(ball, { vu: p.vu * 0.6 + (rand() - 0.5) * 5, vl: p.vl * 0.6 + (rand() - 0.5) * 5, vh: 0 }); // poked loose
+        p.cd = 0.3; c.cd = 0.7; M.last = T; M.lastP = p; M.passTo = null; M.ctrl = null;
+        return;
+      }
+      if (c !== p) { // it has just arrived: usually controlled first, now and then struck first time
+        const o = nearestOpp(p), dg = Math.hypot(GL * T.dir - ball.u, MID - ball.l);
+        if (!(dg < 9 && rand() < 0.5) && !(o && dist(o, p) < 1.2 && rand() < 0.2)) return control(p);
       }
       act(p);
     }
@@ -171,25 +196,78 @@
         const gk = p.role === 'gk' && inBox(p.team, ball.u, ball.l);
         if (ball.h > (gk ? 2.2 : 0.75)) continue;
         const d = Math.hypot(ball.u - p.u, ball.l - p.l);
-        if (d < (gk ? 1.05 : 0.62) && d < bd) { bd = d; best = p; }
+        const reach = gk ? 1.05 : M.ctrl && M.ctrl.team !== p.team ? 0.5 : 0.62; // a ball under control is shielded
+        if (d < reach && d < bd) { bd = d; best = p; }
       }
       if (best) touch(best);
     }
 
     // ---------- where everyone wants to be ----------
     function chase(p, speed) {
-      const lead = Math.min(0.8, dist(p, ball) / (speed * p.pace));
-      setT(p, clamp(ball.u + ball.vu * lead, -30.4, 30.4), clamp(ball.l + ball.vl * lead, 8, 34), speed); // (as far as anyone can go)
+      // run to where they can meet it, not to where it is now: follow its roll ahead until they could be there
+      let u = ball.u, l = ball.l, vu = ball.vu, vl = ball.vl;
+      for (let t = 0.1; t <= 1.6; t += 0.1) {
+        u += vu * 0.1; l += vl * 0.1;
+        const v = Math.hypot(vu, vl), k = v > 0 && !ball.holder ? Math.max(0, v - (0.7 + 0.32 * v) * 0.1) / v : 1;
+        vu *= k; vl *= k;
+        if (Math.hypot(u - p.u, l - p.l) <= speed * p.pace * t + 0.4) break;
+      }
+      setT(p, clamp(u, -30.4, 30.4), clamp(l, 8, 34), speed); // (as far as anyone can go)
     }
-    function shape(p) {
+    function shape(p) { // where their position is, given where the ball is
       const T = p.team, s = SHAPE[p.k], bx = ball.u * T.dir;
       let x = s.x + bx * 0.45 + (M.last === T ? 3.5 : -1.5);
       if (p.role === 'def') x = Math.min(x, bx - 2, 2); // goal-side of the ball
       if (p.role === 'fwd') x = Math.max(x, -6);
       x = clamp(x, -23, 23);
-      const l = clamp(s.l + (ball.l - MID) * 0.4, TL0 + 1, TL1 - 1);
-      const d = Math.hypot(x * T.dir - p.u, l - p.l);
-      setT(p, x * T.dir, l, d > 6 ? RUN : d > 1.5 ? JOG : WALK);
+      return { u: x * T.dir, l: clamp(s.l + (ball.l - MID) * 0.4, TL0 + 1, TL1 - 1) };
+    }
+    // Off the ball each player looks up every so often, not all at once, and picks a spot: with possession, space
+    // to receive in (the forwards sometimes running in behind); without it, goal-side of someone to mark.
+    function offBall(p) {
+      const T = p.team, ours = M.last === T;
+      if (p.think <= 0 || !p.spot || p.spot.ours !== ours) {
+        const home = shape(p);
+        let u = home.u, l = home.l, mark = null, run = false;
+        if (ours) {
+          run = p.role === 'fwd' && ball.u * T.dir > -8 && rand() < 0.3;
+          let best = -1e9;
+          for (let i = 0; i < 6; i++) { // the best of a few places near their position
+            const c = {
+              u: clamp(home.u + (i ? (rand() - 0.5) * 11 : 0) + (run ? 7 * T.dir : 0), -24, 24),
+              l: clamp(home.l + (i ? (rand() - 0.5) * 11 : 0), TL0 + 1, TL1 - 1),
+            };
+            let free = 7, lane = 4, mate = 8;
+            for (const o of other(T).players) { free = Math.min(free, dist(o, c)); lane = Math.min(lane, segDist(o, ball, c)); }
+            for (const q of T.players) if (q !== p) mate = Math.min(mate, dist(q, c));
+            const score = free + lane * 1.4 + mate * 0.8 - Math.hypot(c.u - home.u, c.l - home.l) * 0.35;
+            if (score > best) { best = score; u = c.u; l = c.l; }
+          }
+        } else {
+          let bd = 9;
+          for (const o of other(T).players) {
+            if (o.role === 'gk' || o === other(T).chaser || T.players.some((q) => q !== p && q.spot && q.spot.mark === o)) continue;
+            const d = Math.hypot(o.u - home.u, o.l - home.l);
+            if (d < bd) { bd = d; mark = o; }
+          }
+        }
+        p.spot = { u, l, ours, run, mark };
+        p.think = 0.5 + rand() * 0.7;
+      }
+      const m = p.spot.mark;
+      let u = p.spot.u, l = p.spot.l;
+      if (m) { // a step off them, on the side of their own goal
+        const du = -GL * T.dir - m.u, dl = MID - m.l, d = Math.hypot(du, dl) || 1;
+        u = m.u + (du / d) * 1.5; l = clamp(m.l + (dl / d) * 1.5, TL0 + 0.6, TL1 - 0.6);
+      }
+      const d = Math.hypot(u - p.u, l - p.l);
+      setT(p, u, l, d > 5 || (p.spot.run && d > 1.5) ? RUN : d > 1.2 ? JOG : WALK);
+    }
+    // the second defender covers behind the one closing down, between the ball and their own goal
+    function cover(p) {
+      const du = -GL * p.team.dir - ball.u, dl = MID - ball.l, d = Math.hypot(du, dl) || 1, off = Math.min(3.5, d * 0.5);
+      const u = ball.u + (du / d) * off, l = clamp(ball.l + (dl / d) * off, TL0 + 0.6, TL1 - 0.6);
+      setT(p, u, l, Math.hypot(u - p.u, l - p.l) > 3 ? RUN : JOG);
     }
     function keeper(p) {
       const T = p.team, gu = -GL * T.dir;
@@ -221,6 +299,8 @@
           if (p === T.chaser) d -= 1;                // and no swapping every moment
           if (d < bd) { sec = best; sd = bd; best = p; bd = d; } else if (d < sd) { sec = p; sd = d; }
         }
+        const c = M.ctrl;
+        if (c && c.team === T && best !== c) { sec = best; best = c; } // it's theirs to run on with
         T.chaser = best; T.second = sec;
       }
     }
@@ -238,13 +318,19 @@
 
     // ---------- the phases ----------
     function play(h) {
+      if (M.ctrl && dist(M.ctrl, ball) > 3) M.ctrl = null; // it has got away from them
       pickChasers();
       for (const p of all) {
         p.anim = ball.holder === p ? 'hold' : 'run';
         if (p.role === 'gk') keeper(p);
-        else if (p === p.team.chaser) chase(p, SPRINT);
-        else if (p === p.team.second && M.last !== p.team && dist(p, ball) < 10) chase(p, RUN);
-        else shape(p);
+        else if (p === M.passTo) chase(p, RUN);                   // coming to meet the pass
+        else if (p === p.team.chaser) {
+          chase(p, p === M.ctrl ? RUN : SPRINT);
+          const c = M.ctrl;
+          if (c && c.team !== p.team && dist(p, c) < 2.2 && p.think > 0) p.ts = Math.min(p.ts, JOG * 1.3); // jockey, then go in
+          else if (p.think <= 0) p.think = 0.4 + rand() * 0.9;
+        } else if (p === p.team.second && M.last !== p.team && dist(p, ball) < 12) cover(p);
+        else offBall(p);
       }
       refFollow();
       const k = ball.holder;
@@ -255,7 +341,7 @@
       }
     }
     function out(type, T, u, l) {
-      M.phase = 'restart'; M.pt = 0; M.passTo = null;
+      M.phase = 'restart'; M.pt = 0; M.passTo = null; M.ctrl = null;
       let taker = T.players[0];
       if (type !== 'goalkick') { let d = 1e9; for (const p of T.players) if (p.role !== 'gk' && Math.hypot(p.u - u, p.l - l) < d) { d = Math.hypot(p.u - u, p.l - l); taker = p; } }
       M.task = { type, team: T, u, l, p: taker, stage: 'fetch', t: 0 };
@@ -264,7 +350,7 @@
     }
     function restart(h) {
       const k = M.task, p = k.p, T = k.team;
-      for (const q of all) if (q !== p) { q.anim = 'run'; q.role === 'gk' ? keeper(q) : shape(q); }
+      for (const q of all) if (q !== p) { q.anim = 'run'; q.role === 'gk' ? keeper(q) : offBall(q); }
       for (const q of other(T).players) { // the other side stands off
         const du = q.tu - k.u, dl = q.tl - k.l, d = Math.hypot(du, dl);
         if (d < 4) { q.tu = k.u + (du / (d || 1)) * 4; q.tl = clamp(k.l + (dl / (d || 1)) * 4, TL0, TL1); }
@@ -324,7 +410,7 @@
       const own = !M.lastP || M.lastP.team !== T;
       M.scorer = own ? T.players[4] : M.lastP; // an own goal: the forward celebrates anyway
       M.goalTeam = T; M.kick = 1 - T.i; M.placed = false;
-      M.phase = 'goal'; M.pt = 0; M.passTo = null;
+      M.phase = 'goal'; M.pt = 0; M.passTo = null; M.ctrl = null;
       ball.inNet = end; ball.holder = null;
       const S = M.scorer;
       M.cel = { u: end * (GL - 1.5), l: S.l < MID ? TL0 + 1 : TL1 - 1 }; // off to the corner flag
@@ -378,7 +464,7 @@
     function newMatch() {
       teams.forEach((T) => { T.score = 0; T.dir = T.i ? -1 : 1; });
       M.n++; M.first = M.kick = (M.n + 1) % 2; M.half = 1; M.clock = 0; M.started = false; M.winner = null;
-      M.phase = 'kickoff'; M.pt = 0; M.placed = false; M.last = null; M.lastP = null;
+      M.phase = 'kickoff'; M.pt = 0; M.placed = false; M.last = null; M.lastP = null; M.ctrl = null;
       everyone.forEach((p) => { p.look = null; p.anim = 'run'; });
       emit('newMatch', { n: M.n });
     }
@@ -408,7 +494,7 @@
         const eu = p.u - q.u, el = p.l - q.l, e2 = eu * eu + el * el;
         if (e2 < 1.1 && e2 > 1e-6) { const e = Math.sqrt(e2), k = (1.05 - e) * 3; wu += (eu / e) * k; wl += (el / e) * k; }
       }
-      const acc = 10 * h;
+      const acc = 9 * h;
       let au = wu - p.vu, al = wl - p.vl;
       const a = Math.hypot(au, al);
       if (a > acc) { au *= acc / a; al *= acc / a; }
@@ -416,9 +502,13 @@
       p.u = clamp(p.u + p.vu * h, -30.4, 30.4); p.l = clamp(p.l + p.vl * h, 8, 34);
       const sp = Math.hypot(p.vu, p.vl);
       const look = p.look || ball;
-      const face = sp > 0.6 ? Math.atan2(p.vl, p.vu) : Math.atan2(look.l - p.l, look.u - p.u);
+      // running, they face where they're going; at an easy pace in play they keep their eyes on the ball,
+      // stepping sideways or backwards
+      const watch = M.phase === 'play' && p.team && p !== M.ctrl && ball.holder !== p && sp < JOG * 1.15 && d < 3.5; // (only for a short way)
+      const face = sp > 0.6 && !watch ? Math.atan2(p.vl, p.vu) : Math.atan2(look.l - p.l, look.u - p.u);
       p.head += clamp(wrap(face - p.head), -9 * h, 9 * h);
-      if (sp > 0.12) p.ph += h * (4.6 + 1.3 * sp);
+      p.back = Math.cos(p.head) * p.vu + Math.sin(p.head) * p.vl < -0.2 * sp;
+      if (sp > 0.12) p.ph += h * (4.6 + 1.3 * sp) * (p.back ? -1 : 1); // backing off, the stride runs the other way
       p.amp += (clamp(sp / 5.2, 0, 1) - p.amp) * Math.min(1, h * 8);
     }
     function lines(pu) {
@@ -477,7 +567,7 @@
     function step(h) {
       M.pt += h;
       if (M.started && M.phase !== 'half' && M.phase !== 'full') M.clock += h;
-      for (const p of everyone) { p.cd -= h; p.kickT = Math.max(0, p.kickT - h); p.animT -= h; }
+      for (const p of everyone) { p.cd -= h; p.think -= h; p.kickT = Math.max(0, p.kickT - h); p.animT -= h; }
       if (ref.animT <= 0) ref.anim = 'run';
       PHASES[M.phase](h);
       for (const p of everyone) steer(p, h);
@@ -768,7 +858,7 @@
         const pos = at(p.u, p.l, tmp2);
         q.up.set(pos.x, pos.y + 0.93 * q.s, pos.z); q.x = pos.x; q.z = pos.z;
         q.yaw = yawOf(Math.cos(p.head), Math.sin(p.head));
-        r.ph = p.ph; r.amp = p.amp; r.lean = 0.03 + p.amp * 0.24;
+        r.ph = p.ph; r.amp = p.amp; r.lean = 0.03 + p.amp * (p.back ? 0.06 : 0.24); // upright when backing off
         // a kick: wind the leg back, swing it through, follow through
         if (p.kickT > 0) {
           const k = 1 - p.kickT / KICK, pw = p.kpow;

@@ -436,8 +436,16 @@
     }
 
     const AIRS = ['heli', 'blimp', 'plane'];
+    // Space presses a button reached with the keyboard; after a mouse click or tap, which leaves the
+    // button focused, it still pauses.
+    let byPointer = false;
+    window.addEventListener('pointerdown', () => { byPointer = true; }, true);
+    window.addEventListener('keydown', (e) => { if (e.key === 'Tab') byPointer = false; }, true);
     window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return; // leave the browser's shortcuts alone
+      if ($('hello').open) return; // answer the hello first
       if (e.target.closest && e.target.closest('select')) return;
+      if (e.key === ' ' && !byPointer && e.target.closest && e.target.closest('button')) return;
       if (!$('driveSetup').hidden) { if (e.key === 'Escape') closeSetup(); return; }
       if (driving) {
         if (driveKeys(e, true)) { e.preventDefault(); return; }
@@ -691,7 +699,7 @@
       if (goT > 0) goT -= dt;
       const live = countdown <= 0 && !paused;
       const want = live ? ((held.right || pad.right) ? 1 : 0) - ((held.left || pad.left) ? 1 : 0) : 0;
-      const rate = want === 0 || want * steerKeys < 0 ? 6 : 2.6;
+      const rate = want === 0 || want * steerKeys < 0 ? 10 : 7; // full lock in about a seventh of a second
       steerKeys += clamp(want - steerKeys, -rate * dt, rate * dt);
       I.steer = clamp(steerKeys + (live && tilt.on ? tilt.steer : 0), -1, 1);
       I.throttle = live && (held.gas || pad.gas) ? 1 : 0;
@@ -926,6 +934,19 @@
       requestAnimationFrame(loop);
     }
     $('loading').hidden = true;
+
+    // the hello at the start: the race and the football wait for the answer; No (or Esc) leaves them paused
+    function answerHello(ready) {
+      $('hello').close();
+      if (ready) togglePause();
+      else showBanner('Take your time', coarse ? 'Paused · tap play when you’re ready' : 'Paused · press P when you’re ready', 3);
+    }
+    $('helloYes').addEventListener('click', () => answerHello(true));
+    $('helloNo').addEventListener('click', () => answerHello(false));
+    $('hello').addEventListener('cancel', (e) => { e.preventDefault(); answerHello(false); });
+    togglePause();
+    $('hello').showModal();
+
     requestAnimationFrame(loop);
   }
 

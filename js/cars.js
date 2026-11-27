@@ -356,7 +356,7 @@
       const inp = api.input, kRoad = track.lerpArr(track.kS, s);
       if (!c.ctl) { c.head = Math.asin(clamp(c.latV / Math.max(c.v, 1), -0.8, 0.8)); c.ctl = true; } // taking over
       const off = Math.abs(c.lat) > W;
-      const grip = GRIP * 1.12 * c.gripF * tyre * wg * (off ? 0.55 : 1); // arcade grip: a little to spare for corrections
+      const grip = GRIP * 1.3 * c.gripF * tyre * wg * (off ? 0.55 : 1); // arcade grip: some to spare for a sharp turn-in and corrections
       const turn = clamp((-inp.steer * grip) / Math.max(c.v, 6), -1.5, 1.5) * Math.min(1, c.v / 3);
       c.turnAcc = turn * c.v;
       c.head += (turn - kRoad * c.v) * dt;

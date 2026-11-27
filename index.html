@@ -513,8 +513,15 @@
     .ds-cars { grid-template-columns: 1fr 1fr; }
     .ds-car b { font-size: 15px; }
   }
+  /* the hello at the start (main.js) */
+  .hello { box-sizing: border-box; width: min(420px, calc(100% - 32px)); padding: 22px 22px 18px; background: var(--panel-solid); color: var(--text); border: 1px solid var(--line); border-radius: 10px; text-align: center; }
+  .hello::backdrop { background: rgba(5, 8, 12, 0.62); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+  .hello h2 { margin: 0 0 8px; font-family: var(--font-display); font-weight: 800; font-size: 32px; line-height: 1; text-transform: uppercase; color: var(--signal); }
+  .hello p { margin: 0 0 18px; font-size: 16px; line-height: 1.45; text-wrap: balance; }
+  .hello div { display: flex; justify-content: center; gap: 10px; }
+  .hello .ctrl { justify-content: center; min-width: 110px; height: 44px; font-size: 17px; }
   @media (prefers-reduced-motion: reduce) {
-    .banner, .live::before, .bar::after { animation: none; transition: none; }
+    .banner,.live::before, .bar::after { animation: none; transition: none; }
     .pad.on { transform: none; }
   }
 </style>
@@ -753,6 +760,13 @@
     <div class="ds-actions"><button type="button" class="ctrl" id="dsCancel">Cancel</button><button type="button" class="ctrl primary" id="dsStart">Start race</button></div>
   </div>
 </div>
+
+<!-- the hello at the start (main.js) -->
+<dialog class="hello" id="hello" aria-labelledby="helloTitle" aria-describedby="helloText">
+  <h2 id="helloTitle">Hi Ivan</h2>
+  <p id="helloText">Today is Friday. Are you ready to demo the game to your Parkroyal friends?</p>
+  <div><button type="button" class="ctrl primary" id="helloYes" autofocus>Yes</button><button type="button" class="ctrl" id="helloNo">No</button></div>
+</dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="js/world.js"></script>
